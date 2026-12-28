@@ -1,12 +1,17 @@
-/** DubSauce — Seed3 Desktop MULTI-ENGINE dub instrument, v0.5 (stage 1)
+/** DubSauce — Seed3 Desktop MULTI-ENGINE dub instrument, v0.6.1
+ *   v0.6.1: VR8 on DEEP page is VOLUME on both engines. Bottom-right engine indicator LED now
+ *           breathes slowly (siren) or flashes quickly (synare).
  *
  *  Siren + Synare in one firmware, both summing into the shared tape-echo/reverb FxBus.
  *    * SIREN  — one monophonic wail voice.
  *    * SYNARE — a pool of NUM_SYN voices so drum hits overlap and ring out (polyphonic).
- *  A preset is "which engine + its settings". 8 slots, each either a siren or a Synare sound;
- *  tap any of the 8 pads on the PRESET page to play it, whatever engine it holds.
+ *  A preset is "which engine + its settings". 8 slots, each either a siren or a Synare sound,
+ *  persisted to the Seed3's QSPI flash (survive power-off); tap any of the 8 pads on the PRESET
+ *  page to play it, whatever engine it holds. Hold a preset past 400ms = PERFORM MODE: the knobs
+ *  become live overlay controls for the sound (preset itself never changes).
  *
- *  STAGE 1: presets live in RAM (reset on power-off). Stage 2 adds QSPI-flash persistence.
+ *  SAMPLE RATE: 32 kHz (dropped from 48 kHz for ~33% CPU headroom; delete the
+ *  hw.seed.SetAudioSampleRate() line in main() to revert).
  *
  *  CONTROLS
  *    SW17 (2-pos)  = EDIT ENGINE: up = Siren, down = Synare (which engine pages 1-4 tune).
@@ -95,7 +100,7 @@ static bool     prevS9_         = false;
 static bool     s9Save_         = false;
 static uint32_t saveFlashUntil_ = 0;
 
-// --- PERFORM MODE: hold a preset pad >400ms to morph the live sound with the 8 knobs ---
+// --- PERFORM MODE: hold a preset pad >400ms to morph the live sound with the the knobs ---
 // Pickup/offset style: knob positions at the moment perform engages become the reference;
 // subsequent knob movement adds/subtracts from the preset's stored values. Release = vanish,
 // preset itself never changes. Perform works for both engines (Synare slow-rolls while held
@@ -386,9 +391,22 @@ int main(void)
 
             if(page < EDIT_PAGES)
             {
-                // top row = knob positions; bottom-right = edit engine (dim siren / bright synare)
+                // top row = knob positions.
                 for(int i = 0; i < 8; i++) hw.SetLed(i, daisysp::fclamp(potDisp_[i], 0.f, 1.f));
-                hw.SetLed(15, shell.Engine() == ENG_SYNARE ? 0.9f : 0.25f);
+                // bottom-right (LED 15) = edit-engine indicator with motion so it's unmissable:
+                //   siren  = slow triangle breath (~2s), synare = 5Hz flash.
+                float engLed;
+                if(shell.Engine() == ENG_SIREN)
+                {
+                    uint32_t ph = now % 2000;
+                    float    t  = (ph < 1000) ? (ph * 0.001f) : ((2000 - ph) * 0.001f);
+                    engLed = 0.08f + 0.92f * t;
+                }
+                else
+                {
+                    engLed = ((now / 100) & 1) ? 1.f : 0.f;
+                }
+                hw.SetLed(15, engLed);
             }
             else
             {

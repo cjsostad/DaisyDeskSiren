@@ -2,7 +2,7 @@
 # Standalone bench build for the Synare engine. Does NOT touch the siren Makefile.
 #   make -f Makefile.synare              # build
 #   make -f Makefile.synare program-dfu  # flash (bootloader already installed by the siren build)
-# This replaces the running app on the Seed3; flash the siren's `make program-dfu` to switch back.
+# Restore the combined instrument with make program-dfu.
 TARGET = DubSauceSynare
 
 DEBUG = 0

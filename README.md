@@ -1,58 +1,30 @@
-# DubSauce — Seed3 Desktop dub siren (bench v0.1)
+# DubSauce for the Seed3 Desktop DevKit
 
-First flashable step of the multi-engine instrument: the **dub-siren voice only**, wired to the
-real Daisy Audio Seed3 Desktop DevKit controls so you can turn knobs and hear it. The sampler,
-Synare, shared FX bus, keyboard, and full PERFORM panel come next — see
-`DubSiren_Seed3_ControlMap.md` for the whole plan.
+The default firmware combines a monophonic siren, four Synare voices, shared tape delay and mono reverb. The audio rate is 32 kHz. Eight sound slots live in QSPI flash. The shared FX settings stay global.
 
-## Files
-- `src/DubSirenVoice.h` — the voice engine (hardware-independent). Osc select (incl. S-1 blend),
-  8-shape wail LFO, pitch-env sweep, amp env (gate/one-shot), SVF filter, sub, drive, chopper.
-- `src/main.cpp` — bench bring-up bound to `daisy::desktop_devkit::Hardware`.
-- `Makefile` — set up for the Desktop kit + external-DFU bootloader.
+## Build
 
-## Prerequisites — update libDaisy to v9.0.0
-The Desktop board class (`daisy::desktop_devkit::Hardware`) and the ext-DFU bootloader binary
-only exist in **libDaisy v9.0.0**. In your DaisyExamples (or wherever libDaisy/DaisySP live):
+Use GNU Make and the Arm GNU embedded toolchain. Build the bundled libraries from the repository root. Keep the local libDaisy modifications.
 
-    cd libDaisy && git fetch --tags && git checkout v9.0.0 && make clean && make
-    cd ../DaisySP && make
+    make -C libDaisy
+    make -C DaisySP
+    make clean
+    make
 
-Then edit `LIBDAISY_DIR` / `DAISYSP_DIR` at the top of the `Makefile` to point at them.
+The production binary is `build/DubSauce.bin`. With the external DFU bootloader already installed and the board in its application update mode, use `make program-dfu` with dfu-util installed. This replaces the current app. Keep the bootloader in place.
 
-## Build & flash (differs from your bare-Seed flow)
-The Desktop kit is powered through the **Seed3's own USB-C port**, so the app runs from SRAM via
-the external-DFU bootloader. Flash the bootloader **once**, then the app each time.
+| Command | Target | Entry point |
+|---|---|---|
+| `make` or `make -f Makefile.dubsauce` | DubSauce | src/main_dubsauce.cpp |
+| `make -f Makefile.siren` | Standalone siren with SD presets | src/main.cpp |
+| `make -f Makefile.synare` | Standalone drum | src/main_synare.cpp |
 
-    make                 # build
-    make program-boot    # ONE TIME: install the ext-DFU bootloader on the Seed3
-    make program-dfu     # flash the app (hold BOOT, tap RESET to enter DFU if needed)
+Clean between targets. For a bench build, use the same `-f` flag for flashing. The PDF manuals describe earlier versions.
 
-After the bootloader is installed, day-to-day it's just `make && make program-dfu`.
+## Combined controls
 
-## Controls (bench)
-| Control | Function |
-|---|---|
-| VR1 | Tune |
-| VR2 | Wail Rate |
-| VR3 | Wail Depth |
-| VR4 | Sweep (center = none, CCW dive down / CW up) |
-| VR5 | Decay |
-| VR6 | Tone (cutoff) |
-| VR7 | **Resonance** *(bench override — final layout = Delay Send)* |
-| VR8 | **Sub level** *(bench override — final layout = Reverb Send)* |
-| SW18 (3-pos) | Trigger: **UP** momentary / **CENTER** mute / **DOWN** latch |
-| Button S1 | Trigger pad |
-| GATE IN 1 | External trigger |
-| MIDI note in | Pitch + gate (mono) |
-| CV OUT 1 | Mirrors the wail LFO (scope it) |
-| LED 1 | Lit while sounding |
-
-Default patch: S-1 blend voice, sub at pot, light drive, sine wail. Turn **Wail Depth** up and
-**Wail Rate** to taste, hold S1 (SW18 up) — that's your siren.
-
-## Known v0.1 notes
-- VR7/VR8 are a bench convenience; they become Delay/Reverb sends once the shared FX bus lands.
-- Pulse Width is a square/saw blend proxy for now; a true variable-PW PolyBLEP osc is next.
-- Tempo-sync, presets (SD), the 15-note keyboard, and the PERFORM FX-throw panel are later stages.
-- Not yet compiled against a toolchain here — expect to shake out the first build on your Mac.
+- SW17 selects the edit engine. Tap S9 to cycle the three sound pages, FX and presets. Edit global FX with the siren selected.
+- S1 or Gate In 1 triggers the selected engine. SW18 up is momentary or a single hit. Down latches the siren or rolls the drum.
+- DEEP VR8 sets volume on both engines. The bottom-right edit LED breathes for siren and blinks for Synare.
+- On the preset page with SW18 up or down, hold S9 and tap a top pad to overwrite that slot. Tap a saved pad to play. Hold over 400 ms for temporary performance controls.
+- External line audio passes through the mix with fixed sends. The output includes dry audio.

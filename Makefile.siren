@@ -1,4 +1,4 @@
-# DubSauce — Seed3 Desktop dub siren (bench v0.4.1 — lightweight FX bus)
+# Standalone siren with SD presets.
 TARGET = DubSauceSiren
 
 DEBUG = 0
@@ -7,8 +7,6 @@ OPT = -O3
 # Program runs from SRAM, loaded by the external-DFU bootloader
 APP_TYPE = BOOT_SRAM
 
-# Only our firmware compiles. The je-201 RE-201 model under src/je201/ is SHELVED
-# (left on disk for a later optimization pass) and intentionally NOT built here.
 CPP_SOURCES = src/main.cpp
 
 C_INCLUDES += -Isrc
@@ -17,7 +15,7 @@ C_INCLUDES += -Isrc
 LIBDAISY_DIR = libDaisy
 DAISYSP_DIR  = DaisySP
 
-USE_FATFS = 0
+USE_FATFS = 1
 
 SYSTEM_FILES_DIR = $(LIBDAISY_DIR)/core
 

@@ -10,3 +10,7 @@ build/
 .Trashes/
 .fseventsd/
 .TemporaryItems/
+
+# Local backups
+/Makefile.bak
+/src_backup_*/

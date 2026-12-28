@@ -1,7 +1,7 @@
 // FxBus.h — DubSauce FX bus (lightweight, self-contained).
 // Tape echo (DaisySP DelayLine) + a hand-rolled Freeverb-style reverb. Deliberately uses
 // NO DaisySP ReverbSc/Tone (this DaisySP build doesn't ship them) — only DelayLine and
-// Oscillator, which it does. The faithful je-201 RE-201 model is shelved under src/je201/.
+// Oscillator, which it does.
 //
 // INCLUDE AFTER desktop_devkit.h (needs the SDRAM macro + DaisySP).
 

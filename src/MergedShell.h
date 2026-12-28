@@ -36,18 +36,19 @@ class MergedShell
         page_   = 0;
         first_  = true;
 
-        // siren defaults = the siren bench's default patch (per ControlShell)
+        // siren defaults = the siren bench's default patch (per ControlShell).
+        // DEEP VR8 is VOLUME now (was phase offset); default 0.8 matches the old hardcoded level.
         static const float sirenDef[EDIT_PAGES][8] = {
             { 0.333f, 0.781f, 0.333f, 0.5f, 0.566f, 0.919f, 0.35f, 0.15f }, // LIVE
             { 0.25f,  0.5f,   0.0f,   0.0f, 0.0f,   0.0f,   0.0f,  0.25f }, // SHAPE
-            { 0.0f,   0.630f, 0.01f,  0.0f, 0.0f,   0.0f,   0.5f,  0.0f  }, // DEEP
+            { 0.0f,   0.630f, 0.01f,  0.0f, 0.0f,   0.0f,   0.5f,  0.8f  }, // DEEP (…,VR8=level)
             { 0.627f, 0.41f,  0.584f, 0.2f, 0.6f,   0.719f, 0.15f, 0.0f  }, // FX
         };
-        // synare defaults = Chris's dialed boot patch + sensible DEEP page
+        // synare defaults = Chris's dialed boot patch; DEEP VR8 holds VOLUME (moved from VR7).
         static const float synDef[EDIT_PAGES][8] = {
             { 0.60f, 0.60f, 0.80f, 0.50f, 0.60f, 0.80f, 0.50f, 0.00f }, // VOICE
             { 0.00f, 0.50f, 0.00f, 0.00f, 0.00f, 0.00f, 0.00f, 0.00f }, // SHAPE
-            { 0.00f, 0.00f, 0.10f, 0.00f, 0.00f, 1.00f, 0.85f, 0.00f }, // DEEP (atk,filtT,drive,vel,mode,osc1,level,-)
+            { 0.00f, 0.00f, 0.10f, 0.00f, 0.00f, 1.00f, 0.00f, 0.85f }, // DEEP (…,VR8=level)
             { 0.00f, 0.00f, 0.00f, 0.00f, 0.00f, 0.00f, 0.00f, 0.00f }, // reserved
         };
 
@@ -128,14 +129,14 @@ class MergedShell
         p.lfo_fade_ms   = D[4] * 2000.f;
         p.chop_depth    = D[5];
         p.chop_ratio    = expmap(D[6], 0.5f, 8.f);
-        p.lfo_phase     = D[7];
+        p.level         = D[7];          // VR8 = VOLUME (replaced the niche phase-offset knob)
 
         p.detune_cents  = 0.f;
         p.lfo_slew      = 0.f;
+        p.lfo_phase     = 0.f;
         p.filt_mode     = FiltMode::LP;
         p.lfo_retrig    = true;
         p.trig_mode     = TrigMode::Gate;
-        p.level         = 0.8f;
     }
 
     // --- SYNARE params (pages VOICE/SHAPE/DEEP) ---
@@ -169,7 +170,8 @@ class MergedShell
         p.vel_amount    = D[3];
         p.filt_mode     = (FiltMode)quant(D[4], (int)FiltMode::COUNT);
         p.osc1_level    = D[5];
-        p.level         = D[6];
+        // D[6] reserved/unused — kept free so VR8 maps consistently to VOLUME on both engines
+        p.level         = D[7];              // VR8 = VOLUME (moved here from VR7 for consistency)
     }
 
     // --- global FX (siren FX page) ---
