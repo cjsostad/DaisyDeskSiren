@@ -1,4 +1,4 @@
-/** DubSauce — Seed3 Desktop MULTI-ENGINE dub instrument, v0.6.1
+/** DubSauce — Seed3 Desktop MULTI-ENGINE dub instrument, v0.7.0-dev
  *   v0.6.1: VR8 on DEEP page is VOLUME on both engines. Bottom-right engine indicator LED now
  *           breathes slowly (siren) or flashes quickly (synare).
  *
@@ -7,7 +7,7 @@
  *    * SYNARE — a pool of NUM_SYN voices so drum hits overlap and ring out (polyphonic).
  *  A preset is "which engine + its settings". 8 slots, each either a siren or a Synare sound,
  *  persisted to the Seed3's QSPI flash (survive power-off); tap any of the 8 pads on the PRESET
- *  page to play it, whatever engine it holds. Hold a preset past 400ms = PERFORM MODE: the knobs
+ *  page to play it, whatever engine it holds. Hold a preset past 400ms = PERFORM MODE: knobs
  *  become live overlay controls for the sound (preset itself never changes).
  *
  *  SAMPLE RATE: 32 kHz (dropped from 48 kHz for ~33% CPU headroom; delete the
@@ -112,11 +112,11 @@ static int      perfSlot_       = -1;              // which slot's perform mode 
 static float    perfKnobRef_[8] = {0.f};           // knob positions captured when perform entered
 static uint32_t synPerfNext_    = 0;               // next retrigger time for Synare perform
 
-// MIDI handoff
-static volatile bool  midiOn_      = false;   // note held (for the siren)
-static volatile bool  midiTrigSyn_ = false;   // a note-on waiting to fire a synare hit
-static volatile float midiFreq_    = 220.f;
-static volatile float midiVel_     = 1.f;
+// Audio callback owns MIDI state. The UART driver already queues events.
+static int midiKey_ = -1;
+static float midiFreq_ = 220.f;
+static bool wasMuted_ = false;
+static float lastL_ = 0.f, lastR_ = 0.f;
 
 // UI mirror
 static volatile bool  sirenSounding_ = false;
@@ -153,6 +153,8 @@ void AudioCallback(AudioHandle::InputBuffer  in,
     for(int i = 0; i < 8; i++) { pots[i] = hw.pot[i].Value(); potDisp_[i] = pots[i]; }
 
     // SW17 -> edit engine
+    const auto oldEngine = shell.Engine();
+    const bool wasPreset = shell.OnPresetPage();
     shell.SetEngine(hw.tog_sw17.Pressed() ? ENG_SYNARE : ENG_SIREN, pots);
 
     // SHIFT (S9): tap alone = next page; hold + tap a pad = save (handled in the preset branch).
@@ -168,6 +170,37 @@ void AudioCallback(AudioHandle::InputBuffer  in,
     const int  sw18 = hw.tog_sw18.Read();
     const bool mute = (sw18 == Switch3::POS_CENTER);
 
+    if(oldEngine != shell.Engine()) midiKey_ = -1;
+    if(wasPreset != shell.OnPresetPage())
+    {
+        perfSlot_ = -1;
+        if(activeSlot_ >= 0 || !sirenLatch_) sirenGate_ = false;
+        activeSlot_ = -1;
+    }
+    if(!shell.OnPresetPage() && shell.Engine() == ENG_SYNARE && !sirenLatch_)
+        sirenGate_ = false; // releasing S1 on the other engine must not stick
+
+    // Bound work per block even during MIDI bursts. Ignore notes during panic.
+    for(int n = 0; n < 4 && hw.midi.HasEvents(); ++n)
+    {
+        const auto event = hw.midi.PopEvent();
+        if(mute || (event.type != NoteOn && event.type != NoteOff)) continue;
+        const int key = event.channel * 128 + event.data[0];
+        if(event.type == NoteOff || event.data[1] == 0)
+        {
+            if(midiKey_ == key) midiKey_ = -1;
+            continue;
+        }
+        const float hz = daisysp::mtof(float(event.data[0]));
+        if(shell.Engine() == ENG_SYNARE)
+            trigSyn(synEdit, event.data[1] / 127.f, hz);
+        else
+        {
+            midiKey_ = key;
+            midiFreq_ = hz;
+        }
+    }
+
     // ---- triggering ----
     bool s1edge = hw.button[0].RisingEdge() || hw.gate_in[0].Trig();
     bool s1held = hw.button[0].Pressed()    || hw.gate_in[0].State();
@@ -175,6 +208,28 @@ void AudioCallback(AudioHandle::InputBuffer  in,
     if(mute)
     {
         sirenGate_ = false; sirenLatch_ = false; activeSlot_ = -1; perfSlot_ = -1;
+        midiKey_ = -1;
+        rollCount_ = 0;
+        sirenSounding_ = false;
+        prevS9_ = s9;
+        if(!wasMuted_)
+        {
+            FxSilence();
+            siren.Init(hw.seed.AudioSampleRate());
+            siren.Gate(false, sirenEdit.tune_hz);
+            for(auto& voice : synPool) voice.Init(hw.seed.AudioSampleRate());
+            hw.SetDacOut(DacHandle::Channel::ONE, 2048);
+        }
+        // Ramp the last sample down in one block. Never feed muted input to FX.
+        for(size_t i = 0; i < size; ++i)
+        {
+            const float gain = float(size - 1 - i) / float(size);
+            out[0][i] = lastL_ * gain;
+            out[1][i] = lastR_ * gain;
+        }
+        lastL_ = lastR_ = 0.f;
+        wasMuted_ = true;
+        return;
     }
     else if(!shell.OnPresetPage())
     {
@@ -289,22 +344,16 @@ void AudioCallback(AudioHandle::InputBuffer  in,
         }
     }
     prevS9_ = s9;
+    wasMuted_ = false;
 
     // ---- drive the siren voice ----
     if(sirenSrc_ == SRC_EDIT) sirenLive_ = sirenEdit;       // live knob tracking while auditioning
     siren.SetParams(sirenLive_);
-    bool  midiToSiren = midiOn_ && (shell.Engine() == ENG_SIREN) && !mute;
+    bool  midiToSiren = midiKey_ >= 0;
     bool  g = sirenGate_ || midiToSiren;
     float f = midiToSiren ? midiFreq_ : sirenLive_.tune_hz;
     siren.Gate(g, f);
     sirenSounding_ = g;
-
-    // MIDI note -> synare hit (when editing synare)
-    if(midiTrigSyn_)
-    {
-        if(shell.Engine() == ENG_SYNARE && !mute) trigSyn(synEdit, midiVel_, midiFreq_);
-        midiTrigSyn_ = false;
-    }
 
     hw.SetDacOut(DacHandle::Channel::ONE,
                  (uint16_t)daisysp::fclamp((siren.LfoValue() * 0.5f + 0.5f) * 4095.f, 0.f, 4095.f));
@@ -326,8 +375,8 @@ void AudioCallback(AudioHandle::InputBuffer  in,
         }
         float oL, oR;
         FxProcessMix(dry, sD, sR, in[0][i], in[1][i], fxp, oL, oR);
-        out[0][i] = oL;
-        out[1][i] = oR;
+        out[0][i] = lastL_ = oL;
+        out[1][i] = lastR_ = oR;
     }
 }
 
@@ -358,6 +407,7 @@ int main(void)
     hw.UpdateLeds();
     System::Delay(600);
 
+    hw.midi.StartReceive();
     hw.seed.StartAudio(AudioCallback);
 
     uint32_t last_led = System::GetNow();
@@ -366,22 +416,7 @@ int main(void)
         // flush a pending preset save to flash here (NEVER in the audio callback)
         if(savePending_) { gBank.Save(); savePending_ = false; }
 
-        while(hw.midi.HasEvents())
-        {
-            auto m = hw.midi.PopEvent();
-            if(m.type == NoteOn)
-            {
-                if(m.data[1] > 0)
-                {
-                    midiFreq_    = daisysp::mtof((float)m.data[0]);
-                    midiVel_     = (float)m.data[1] / 127.f;
-                    midiOn_      = true;
-                    midiTrigSyn_ = true;
-                }
-                else midiOn_ = false;
-            }
-            else if(m.type == NoteOff) midiOn_ = false;
-        }
+        hw.midi.Listen(); // recover reception after UART overruns
 
         uint32_t now = System::GetNow();
         if(now - last_led >= 16)

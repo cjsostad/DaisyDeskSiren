@@ -28,3 +28,12 @@ Clean between targets. For a bench build, use the same `-f` flag for flashing. T
 - DEEP VR8 sets volume on both engines. The bottom-right edit LED breathes for siren and blinks for Synare.
 - On the preset page with SW18 up or down, hold S9 and tap a top pad to overwrite that slot. Tap a saved pad to play. Hold over 400 ms for temporary performance controls.
 - External line audio passes through the mix with fixed sends. The output includes dry audio.
+
+## v0.7.0 development checks
+
+- SW18 centre now acts as panic on every page. It silences the line input and instruments, discards FX tails and centres CV1. Release pads and external gates before coming out of panic. Passing through centre also cuts tails.
+- Turn an edit knob through its stored setting before it takes control. Preset performance offsets remain relative.
+- Feedback above unity still allows self-oscillation. Tape drive now saturates loud repeats without raising the gain of quiet repeats.
+- UART MIDI uses the most recent siren note. Releasing an older note leaves the latest one sounding. Releasing the latest stops it without returning to older held notes.
+
+Run `sh tests/run.sh` on a desktop with a C++14 compiler. Tests use the bundled DaisySP code and simulated controls. Bench checks still needed include physical MIDI, pot pickup after boot, switch transitions, saved slot recall after restart and CPU load during rolls. Start with monitoring low and verify panic before increasing feedback.

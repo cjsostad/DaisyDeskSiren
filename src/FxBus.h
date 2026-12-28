@@ -13,16 +13,24 @@
 namespace dubsauce
 {
 // ---- compact mono Freeverb-style reverb (4 combs + 2 allpass) ----
+static constexpr unsigned combLen[4] = {1116, 1188, 1277, 1356};
+static constexpr unsigned apLen[2] = {556, 441};
 class MiniReverb
 {
   public:
     void Init()
     {
-        const float combLen[4] = {1116.f, 1188.f, 1277.f, 1356.f};
-        const float apLen[2]   = {556.f, 441.f};
-        for(int i = 0; i < 4; i++) { comb_[i].Init(); comb_[i].SetDelay(combLen[i]); damp_[i] = 0.f; }
-        for(int i = 0; i < 2; i++) { ap_[i].Init();   ap_[i].SetDelay(apLen[i]); }
+        age_ = 0;
+
+        for(int i = 0; i < 4; i++) { comb_[i].Init(); comb_[i].SetDelay(size_t(combLen[i])); damp_[i] = 0.f; }
+        for(int i = 0; i < 2; i++) { ap_[i].Init();   ap_[i].SetDelay(size_t(apLen[i])); }
         fb_ = 0.84f; dampCoef_ = 0.3f;
+    }
+    // Ignore stale samples until each delay line has been overwritten.
+    void Silence()
+    {
+        age_ = 0;
+        for(float& d : damp_) d = 0.f;
     }
     void SetFeedback(float f) { fb_ = f < 0.f ? 0.f : (f > 0.97f ? 0.97f : f); } // room size
     void SetDamp(float d)     { dampCoef_ = d < 0.f ? 0.f : (d > 0.9f ? 0.9f : d); }
@@ -32,7 +40,7 @@ class MiniReverb
         float out = 0.f;
         for(int i = 0; i < 4; i++)
         {
-            float y  = comb_[i].Read();
+            float y  = age_ >= combLen[i] ? comb_[i].Read() : 0.f;
             damp_[i] = y * (1.f - dampCoef_) + damp_[i] * dampCoef_; // LP in the feedback
             comb_[i].Write(x + damp_[i] * fb_);
             out += y;
@@ -40,10 +48,11 @@ class MiniReverb
         out *= 0.25f;
         for(int i = 0; i < 2; i++)
         {
-            float y = ap_[i].Read();
+            float y = age_ >= apLen[i] ? ap_[i].Read() : 0.f;
             ap_[i].Write(out + y * 0.5f);
             out = y - 0.5f * out; // Schroeder allpass
         }
+        if(age_ < 2048) ++age_;
         return out;
     }
 
@@ -54,6 +63,7 @@ class MiniReverb
     // from FxInit, after hw.Init) sets all of these at runtime instead.
     daisysp::DelayLine<float, 2048> comb_[4];
     daisysp::DelayLine<float, 1024> ap_[2];
+    unsigned age_;
     float damp_[4];
     float fb_, dampCoef_;
 };
@@ -64,8 +74,17 @@ static MiniReverb          DSY_SDRAM_BSS fxReverb;   // its comb/allpass buffers
 static daisysp::Oscillator fxFlutter;                // wow/flutter modulator
 static float fxSr = 48000.f, fxCurDelay = 14400.f, fxTargetDelay = 14400.f, fxTapeLP = 0.f;
 
+static size_t fxAge = 0;
+inline void FxSilence()
+{
+    fxAge = 0;
+    fxTapeLP = 0.f;
+    fxReverb.Silence();
+}
+
 inline void FxInit(float sr)
 {
+    fxAge = 0;
     fxSr = sr;
     fxDelayBuf.Init();
     fxReverb.Init();
@@ -88,11 +107,27 @@ inline float fxTapeRead_(const FxParams& fx)
 
     float dtime = fxCurDelay * (1.f + fxFlutter.Process() * fx.flutter);
     if(dtime < 1.f) dtime = 1.f;
+    if(dtime > FX_MAXDEL - 2) dtime = FX_MAXDEL - 2;
     fxDelayBuf.SetDelay(dtime);
+    // Fractional interpolation reads two taps. Neither may predate panic.
+    bool valid = float(fxAge) >= dtime;
+    if(fxAge < FX_MAXDEL) ++fxAge;
+    if(!valid) return 0.f;
     return fxDelayBuf.Read();
 }
 
 // dry = siren (mono); inL/inR = line in; sends come from the Live page (VR7/VR8).
+// Normalize the slope at zero so drive changes saturation without
+// pushing quiet repeats above unity gain when feedback is below one.
+inline float tapeFeedback(float echo, const FxParams& fx)
+{
+    float k = 1.f - expf(-2.f * 3.14159265f * fx.tape_tone / fxSr);
+    if(k < 0.f) k = 0.f; else if(k > 1.f) k = 1.f;
+    fxTapeLP += k * (echo * fx.feedback - fxTapeLP);
+    const float gain = 1.f + 2.f * fx.drive;
+    return tanhf(fxTapeLP * gain) / gain;
+}
+
 inline void FxProcess(float dry, float inL, float inR,
                       float delaySend, float reverbSend,
                       const FxParams& fx, float& outL, float& outR)
@@ -102,10 +137,7 @@ inline void FxProcess(float dry, float inL, float inR,
     float busSrc  = dry + inMono;
 
     // tape echo with filtered + saturated feedback (manual one-pole LP = tape bandwidth)
-    float k = 1.f - expf(-2.f * 3.14159265f * fx.tape_tone / fxSr);
-    if(k < 0.f) k = 0.f; else if(k > 1.f) k = 1.f;
-    fxTapeLP += k * (echo * fx.feedback - fxTapeLP);
-    float fb = tanhf(fxTapeLP * (1.f + fx.drive * 2.f));
+    float fb = tapeFeedback(echo, fx);
     fxDelayBuf.Write(busSrc * delaySend + fb);
 
     // reverb: decay -> room size, tone -> damping (brighter = less damping)
@@ -133,10 +165,7 @@ inline void FxProcessMix(float dry, float sendDelay, float sendReverb,
     float echo   = fxTapeRead_(fx);
     float inMono = 0.5f * (inL + inR);
 
-    float k = 1.f - expf(-2.f * 3.14159265f * fx.tape_tone / fxSr);
-    if(k < 0.f) k = 0.f; else if(k > 1.f) k = 1.f;
-    fxTapeLP += k * (echo * fx.feedback - fxTapeLP);
-    float fb = tanhf(fxTapeLP * (1.f + fx.drive * 2.f));
+    float fb = tapeFeedback(echo, fx);
     fxDelayBuf.Write(sendDelay + inMono * 0.3f + fb);
 
     fxReverb.SetFeedback(fx.rev_decay);

@@ -2,8 +2,8 @@
 //
 // One control surface driving BOTH engines. SW17 selects which engine the pot pages edit;
 // SHIFT cycles a fixed 5-page set: pages 0..3 edit the current engine, page 4 = presets.
-// Per-engine, per-page knob PICKUP (catch-on-move) so switching engine or page never scrambles
-// an untouched parameter — same model as the siren's ControlShell, extended to two engines.
+// Per-engine, per-page knob soft takeover so switching engine or page never scrambles
+// an untouched parameter. Pick up by crossing the stored value.
 //
 // Pure logic, no hardware calls. main_dubsauce.cpp feeds it the 8 pot readings + SW17 and asks
 // it to fill DubSirenParams / SynareParams / FxParams.
@@ -87,9 +87,17 @@ class MergedShell
         }
         for(int k = 0; k < 8; k++)
         {
-            if(!caught_[engine_][page_][k] && fabsf(pots[k] - entry_[engine_][page_][k]) > kCatchMove)
-                caught_[engine_][page_][k] = true;
-            if(caught_[engine_][page_][k]) val_[engine_][page_][k] = pots[k];
+            float& previous = entry_[engine_][page_][k];
+            float& value = val_[engine_][page_][k];
+            bool& caught = caught_[engine_][page_][k];
+            const float now = pots[k];
+            if(!caught && fabsf(now - previous) > 0.002f)
+            {
+                caught = (previous - value) * (now - value) <= 0.f
+                         || fabsf(now - value) <= 0.005f;
+                previous = now;
+            }
+            if(caught) value = now;
         }
     }
 
@@ -188,7 +196,7 @@ class MergedShell
     }
 
   private:
-    static constexpr float kCatchMove = 0.03f;
+
 
     void rearm_(int e, int pg, const float pots[8])
     {

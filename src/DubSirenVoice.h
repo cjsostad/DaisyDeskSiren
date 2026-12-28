@@ -122,6 +122,7 @@ class DubSirenVoice
     void Init(float samplerate)
     {
         sr_ = samplerate;
+        maxPitch_ = fminf(18000.f, sr_ * 0.48f);
         // Keep filter cutoff inside the SVF's stable band (< ~sr/3), and never above 18 kHz.
         maxCutoff_ = (sr_ * 0.33f < 18000.f) ? sr_ * 0.33f : 18000.f;
         sq_.Init(sr_);   sq_.SetWaveform(daisysp::Oscillator::WAVE_POLYBLEP_SQUARE);
@@ -174,7 +175,7 @@ class DubSirenVoice
 
         // ---- combine to frequency (octave modulation) ----
         float octs = lfo * p_.lfo_depth_oct * fade_ + penv * p_.sweep_oct;
-        float freq = daisysp::fclamp(glideFreq_ * exp2f(octs), 10.f, 18000.f);
+        float freq = daisysp::fclamp(glideFreq_ * exp2f(octs), 10.f, maxPitch_);
 
         // ---- oscillator core (waveform set explicitly every sample) ----
         sq_.SetFreq(freq);
@@ -205,7 +206,7 @@ class DubSirenVoice
                 break;
             case OscWave::RingFM:
                 sq_.SetWaveform(daisysp::Oscillator::WAVE_POLYBLEP_SQUARE);
-                mod_.SetFreq(freq * 1.5f);
+                mod_.SetFreq(fminf(freq * 1.5f, maxPitch_));
                 s = sq_.Process() * mod_.Process();
                 break;
             default:
@@ -298,7 +299,7 @@ class DubSirenVoice
     daisysp::Adsr       amp_;
     daisysp::Adsr       fenv_;   // dedicated filter envelope
     SirenLfo            lfo_, chop_;
-    float sr_ = 48000.f, glideFreq_ = 220.f, targetHz_ = 220.f;
+    float sr_ = 48000.f, maxPitch_ = 18000.f, glideFreq_ = 220.f, targetHz_ = 220.f;
     float penvPos_ = 1.f, fade_ = 1.f, maxCutoff_ = 15000.f;
     bool  gate_ = false;
 };

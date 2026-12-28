@@ -118,6 +118,7 @@ class SynareVoice
     void Init(float samplerate)
     {
         sr_        = samplerate;
+        maxPitch_  = fminf(18000.f, sr_ * 0.48f);
         maxCutoff_ = (sr_ * 0.33f < 18000.f) ? sr_ * 0.33f : 18000.f;
         osc1_.Init(sr_); osc1_.SetWaveform(daisysp::Oscillator::WAVE_SIN);
         osc2_.Init(sr_); osc2_.SetWaveform(daisysp::Oscillator::WAVE_SIN);
@@ -166,7 +167,7 @@ class SynareVoice
             float lfo = lfo_.Process(p_.lfo_rate_hz, p_.lfo_wave, 0.f, 0.f);
             octs += p_.lfo_depth_oct * lfo;
         }
-        float f1 = daisysp::fclamp(base * exp2f(octs), 10.f, 18000.f);
+        float f1 = daisysp::fclamp(base * exp2f(octs), 10.f, maxPitch_);
 
         osc1_.SetFreq(f1);
         setWave_(osc1_, p_.osc_wave);
@@ -176,7 +177,7 @@ class SynareVoice
         // so skip it entirely when the patch doesn't use it.
         if(p_.osc2_level > 1e-4f)
         {
-            float f2 = daisysp::fclamp(f1 * exp2f(p_.osc2_semi / 12.f), 10.f, 18000.f);
+            float f2 = daisysp::fclamp(f1 * exp2f(p_.osc2_semi / 12.f), 10.f, maxPitch_);
             osc2_.SetFreq(f2);
             setWave_(osc2_, p_.osc_wave);
             s += p_.osc2_level * osc2_.Process();
@@ -246,7 +247,7 @@ class SynareVoice
     daisysp::Svf        filt_;
     SirenLfo            lfo_;
     PercEnv             ampEnv_, pitchEnv_, filtEnv_;
-    float sr_ = 48000.f, maxCutoff_ = 15000.f;
+    float sr_ = 48000.f, maxPitch_ = 18000.f, maxCutoff_ = 15000.f;
     float vel_ = 1.f, noteHz_ = 0.f;
     float click_ = 0.f, clickCoef_ = 0.99f;
     bool  gate_ = false;
