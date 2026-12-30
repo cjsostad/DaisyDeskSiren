@@ -1,0 +1,96 @@
+{
+  "version": "2.0.0",
+  "options": {
+    "cwd": "${workspaceFolder}"
+  },
+  "tasks": [
+    {
+      "label": "DubSauce: Build libDaisy",
+      "type": "shell",
+      "command": "make",
+      "args": [
+        "-C",
+        "libDaisy",
+        "-j4"
+      ],
+      "hide": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "DubSauce: Build DaisySP",
+      "type": "shell",
+      "command": "make",
+      "args": [
+        "-C",
+        "DaisySP",
+        "-j4"
+      ],
+      "hide": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "DubSauce: Build Libraries",
+      "dependsOrder": "sequence",
+      "dependsOn": [
+        "DubSauce: Build libDaisy",
+        "DubSauce: Build DaisySP"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "DubSauce: Build Firmware",
+      "type": "shell",
+      "command": "make",
+      "args": [
+        "-j4"
+      ],
+      "dependsOn": [
+        "DubSauce: Build Libraries"
+      ],
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "DubSauce: Flash Firmware",
+      "type": "shell",
+      "command": "make",
+      "args": [
+        "program-dfu"
+      ],
+      "detail": "Connect the Desktop Dev Kit USB-C port and press RESET then BOOT on Seed3 before running.",
+      "problemMatcher": []
+    },
+    {
+      "label": "DubSauce: Build and Flash",
+      "dependsOrder": "sequence",
+      "dependsOn": [
+        "DubSauce: Build Firmware",
+        "DubSauce: Flash Firmware"
+      ],
+      "detail": "Build first, then upload over USB. Put the Seed3 in application update mode before running.",
+      "problemMatcher": []
+    },
+    {
+      "label": "DubSauce: Clean",
+      "type": "shell",
+      "command": "make",
+      "args": [
+        "clean"
+      ],
+      "hide": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "DubSauce: Clean Build",
+      "dependsOrder": "sequence",
+      "dependsOn": [
+        "DubSauce: Clean",
+        "DubSauce: Build Firmware"
+      ],
+      "problemMatcher": []
+    }
+  ]
+}
